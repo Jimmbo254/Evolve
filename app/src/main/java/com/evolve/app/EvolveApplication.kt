@@ -7,8 +7,10 @@ import coil.ImageLoaderFactory
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import com.evolve.app.data.AppContainer
+import com.evolve.app.notifications.EvolveNotifications
+import com.evolve.app.push.PushSetup
 
-/** Configura Coil para los GIFs y arma el contenedor de dependencias. */
+/** Configura Coil para los GIFs, los canales de notificación, FCM y el contenedor. */
 class EvolveApplication : Application(), ImageLoaderFactory {
 
     lateinit var container: AppContainer
@@ -16,7 +18,14 @@ class EvolveApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        com.evolve.app.ui.Strings.init(this)
+        com.evolve.app.data.ExerciseNames.init(this)
         container = AppContainer(this)
+        EvolveNotifications.createChannels(this)
+        PushSetup.start(this)
+        container.settings.reminder.value.let {
+            container.reminders.migrateFromAlarms(it.enabled, it.hour, it.minute)
+        }
     }
 
     override fun newImageLoader(): ImageLoader =

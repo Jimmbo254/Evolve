@@ -1,5 +1,9 @@
 package com.evolve.app.ui.components
 
+import com.evolve.app.ui.Strings
+
+import com.evolve.app.R
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,9 +63,9 @@ fun userMessage(error: Throwable): String = when (error) {
         if (!detail.isNullOrBlank() && detail != error.message) "${error.message}: $detail" else error.message
     }
     is SocketTimeoutException ->
-        "El servidor está tardando en responder. Probá de nuevo en unos segundos."
-    is IOException -> "No se pudo conectar con el servidor. Revisá tu conexión."
-    else -> "Algo salió mal. Probá de nuevo."
+        Strings.get(R.string.error_timeout)
+    is IOException -> Strings.get(R.string.error_network)
+    else -> Strings.get(R.string.error_generic)
 }
 
 fun Double.kgText(): String =
@@ -81,7 +85,7 @@ fun LoadingBox(modifier: Modifier = Modifier) {
     ) {
         CircularProgressIndicator(color = EvolutionLime)
         Text(
-            if (slow) "Despertando el servidor…" else "Cargando…",
+            if (slow) Strings.get(R.string.loading_slow) else Strings.get(R.string.loading),
             style = MaterialTheme.typography.bodyMedium,
             color = SteelGray
         )
@@ -101,7 +105,7 @@ fun ErrorBox(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier
             color = MaterialTheme.colorScheme.error
         )
         TextButton(onClick = onRetry) {
-            Text("Reintentar", color = EvolutionLime)
+            Text(Strings.get(R.string.retry), color = EvolutionLime)
         }
     }
 }
