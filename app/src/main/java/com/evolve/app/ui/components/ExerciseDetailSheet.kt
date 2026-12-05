@@ -1,5 +1,9 @@
 package com.evolve.app.ui.components
 
+import com.evolve.app.ui.Strings
+
+import com.evolve.app.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,7 +87,7 @@ fun ExerciseDetailSheet(
                 ) {
                     AsyncImage(
                         model = detail?.gifUrl?.takeIf { it.isNotBlank() } ?: exercise.imageUrl,
-                        contentDescription = exercise.name,
+                        contentDescription = com.evolve.app.ui.exerciseLabel(exercise.id, exercise.name),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize().padding(8.dp)
                     )
@@ -92,7 +96,7 @@ fun ExerciseDetailSheet(
 
             item {
                 Column(Modifier.padding(top = 10.dp)) {
-                    Text(exercise.name, style = MaterialTheme.typography.headlineMedium)
+                    Text(com.evolve.app.ui.exerciseLabel(exercise.id, exercise.name), style = MaterialTheme.typography.headlineMedium)
                     Text(
                         "${targetLabel(exercise.target)} · ${exercise.equipment}",
                         style = MaterialTheme.typography.bodyMedium,
@@ -100,7 +104,7 @@ fun ExerciseDetailSheet(
                     )
                     if (exercise.secondaryMuscles.isNotEmpty()) {
                         Text(
-                            "Secundarios: ${exercise.secondaryMuscles.joinToString(", ")}",
+                            Strings.get(R.string.detail_secondary, exercise.secondaryMuscles.joinToString(", ")),
                             style = MaterialTheme.typography.bodySmall,
                             color = SteelGray
                         )
@@ -130,7 +134,7 @@ fun ExerciseDetailSheet(
                     if (loaded.instructions.isNotBlank()) {
                         item {
                             Text(
-                                "Instrucciones",
+                                Strings.get(R.string.detail_instructions),
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
                             )
@@ -140,7 +144,7 @@ fun ExerciseDetailSheet(
                     if (loaded.steps.isNotEmpty()) {
                         item {
                             Text(
-                                "Paso a paso",
+                                Strings.get(R.string.detail_steps),
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
                             )
@@ -170,7 +174,7 @@ fun ExerciseDetailSheet(
             if (onToggle != null) {
                 item {
                     PrimaryButton(
-                        text = if (selected) "Quitar de la rutina" else "Agregar a la rutina",
+                        text = if (selected) Strings.get(R.string.detail_remove) else Strings.get(R.string.detail_add),
                         onClick = {
                             onToggle()
                             onDismiss()
