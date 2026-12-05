@@ -1,5 +1,9 @@
 package com.evolve.app.ui.screens
 
+import com.evolve.app.ui.Strings
+
+import com.evolve.app.R
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,11 +20,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.evolve.app.ui.viewmodel.EntrenamientoViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -32,38 +35,21 @@ import com.evolve.app.ui.components.LoadingBox
 import com.evolve.app.ui.components.PrimaryButton
 import com.evolve.app.ui.components.Remote
 import com.evolve.app.ui.components.SectionTitle
-import com.evolve.app.ui.components.kgText
-import com.evolve.app.ui.components.rememberRemote
-import com.evolve.app.ui.components.userMessage
+import com.evolve.app.ui.LocalWeightUnit
 import com.evolve.app.ui.targetLabel
 import com.evolve.app.ui.theme.EvolutionLime
 import com.evolve.app.ui.theme.SteelGray
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 @Composable
 fun EntrenamientoScreen(repo: EvolveRepository, version: Int, onOpenWorkout: (String) -> Unit) {
-    val (state, retry) = rememberRemote(version) { repo.today() }
-    var starting by remember { mutableStateOf(false) }
-    var actionError by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
-    fun startWorkout(planDayId: String?) {
-        if (starting) return
-        scope.launch {
-            starting = true
-            actionError = null
-            try {
-                onOpenWorkout(repo.startOrResumeWorkout(planDayId))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                actionError = userMessage(e)
-            } finally {
-                starting = false
-            }
-        }
-    }
+    val vm: EntrenamientoViewModel = viewModel(factory = EntrenamientoViewModel.factory(repo))
+    LaunchedEffect(version) { vm.ensureLoaded(version) }
+    LaunchedEffect(vm) { vm.openWorkout.collect { id -> onOpenWorkout(id) } }
+    val ui by vm.state.collectAsState()
+    val state = ui.today
+    val starting = ui.starting
+    val actionError = ui.actionError
+    val unit = LocalWeightUnit.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -71,19 +57,19 @@ fun EntrenamientoScreen(repo: EvolveRepository, version: Int, onOpenWorkout: (St
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Entrenamiento", style = MaterialTheme.typography.headlineLarge)
-            Text("Rutina de hoy", style = MaterialTheme.typography.bodyMedium, color = SteelGray)
+            Text(Strings.get(R.string.training_title), style = MaterialTheme.typography.headlineLarge)
+            Text(Strings.get(R.string.training_subtitle), style = MaterialTheme.typography.bodyMedium, color = SteelGray)
         }
 
         when (state) {
             is Remote.Loading -> item { LoadingBox() }
-            is Remote.Error -> item { ErrorBox(state.message, retry) }
+            is Remote.Error -> item { ErrorBox(state.message, vm::reload) }
             is Remote.Ready -> {
                 val today = state.value
                 if (actionError != null) {
                     item {
                         Text(
-                            actionError!!,
+                            actionError,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -94,20 +80,20 @@ fun EntrenamientoScreen(repo: EvolveRepository, version: Int, onOpenWorkout: (St
                     item {
                         EvolveCard {
                             Text(
-                                "HOY NO TOCA PLAN",
+                                Strings.get(R.string.training_no_plan_today),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = EvolutionLime
                             )
-                            Text("Entrenamiento libre", style = MaterialTheme.typography.headlineMedium)
+                            Text(Strings.get(R.string.training_free), style = MaterialTheme.typography.headlineMedium)
                             Text(
-                                "Tu plan activo no tiene un día para hoy. Podés entrenar igual y registrar tus series.",
+                                Strings.get(R.string.training_free_text),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = SteelGray
                             )
                             Spacer(Modifier.height(12.dp))
                             PrimaryButton(
-                                text = if (starting) "Iniciando…" else "Empezar entrenamiento",
-                                onClick = { startWorkout(null) },
+                                text = if (starting) Strings.get(R.string.training_starting) else Strings.get(R.string.training_start_free),
+                                onClick = { vm.start(null) },
                                 enabled = !starting
                             )
                         }
@@ -122,28 +108,28 @@ fun EntrenamientoScreen(repo: EvolveRepository, version: Int, onOpenWorkout: (St
                             )
                             Text(today.dayName.uppercase(), style = MaterialTheme.typography.headlineMedium)
                             Text(
-                                "${today.exercises.size} ejercicios",
+                                Strings.plural(R.plurals.exercise_count, today.exercises.size, today.exercises.size),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = SteelGray
                             )
                             Spacer(Modifier.height(12.dp))
                             PrimaryButton(
                                 text = when {
-                                    today.workoutId != null -> "Reanudar entrenamiento"
-                                    starting -> "Iniciando…"
-                                    else -> "Iniciar entrenamiento"
+                                    today.workoutId != null -> Strings.get(R.string.training_resume)
+                                    starting -> Strings.get(R.string.training_starting)
+                                    else -> Strings.get(R.string.training_start)
                                 },
                                 onClick = {
                                     val openId = today.workoutId
                                     if (openId != null) onOpenWorkout(openId)
-                                    else startWorkout(today.dayId)
+                                    else vm.start(today.dayId)
                                 },
                                 enabled = !starting
                             )
                         }
                     }
 
-                    item { SectionTitle("Ejercicios") }
+                    item { SectionTitle(Strings.get(R.string.training_exercises)) }
                     items(today.exercises, key = { it.id }) { todayExercise ->
                         EvolveCard {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -151,7 +137,7 @@ fun EntrenamientoScreen(repo: EvolveRepository, version: Int, onOpenWorkout: (St
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        todayExercise.exercise.name,
+                                        com.evolve.app.ui.exerciseLabel(todayExercise.exercise),
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                     Text(
@@ -160,20 +146,20 @@ fun EntrenamientoScreen(repo: EvolveRepository, version: Int, onOpenWorkout: (St
                                         color = SteelGray
                                     )
                                     Text(
-                                        "${todayExercise.sets} series × ${todayExercise.reps} reps",
+                                        Strings.get(R.string.sets_reps, todayExercise.sets, todayExercise.reps),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = EvolutionLime
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        "ÚLTIMO",
+                                        Strings.get(R.string.training_last),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = SteelGray
                                     )
                                     Text(
                                         todayExercise.lastWeightKg
-                                            ?.let { "${it.kgText()} kg" } ?: "—",
+                                            ?.let { unit.label(it) } ?: "—",
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                 }
