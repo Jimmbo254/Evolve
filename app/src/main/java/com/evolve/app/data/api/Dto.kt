@@ -16,6 +16,26 @@ data class AuthSession(
     val user: UserProfile? = null
 )
 
+/** Resultado de register: o hay que confirmar el correo, o el servidor ya creó la cuenta e inició sesión. */
+sealed interface RegisterResult {
+    data class Pending(val email: String) : RegisterResult
+    data class SignedIn(val session: AuthSession) : RegisterResult
+}
+
+/** Respuesta 202 de register: la cuenta se crea al confirmar el correo, no hay tokens. */
+@Serializable
+data class RegisterPending(
+    val verificationRequired: Boolean = true,
+    val email: String = ""
+)
+
+@Serializable
+data class EmailBody(val email: String)
+
+/** Respuesta 202 de resend-verification y forgot-password. */
+@Serializable
+data class SentResult(val sent: Boolean = true)
+
 @Serializable
 data class UserProfile(
     val id: String = "",
@@ -26,7 +46,10 @@ data class UserProfile(
     val goal: String? = null,
     val level: String? = null,
     val timezone: String = "UTC",
-    val createdAt: String = ""
+    val createdAt: String = "",
+    /** Versión de la política de privacidad aceptada (null si nunca la aceptó). */
+    val privacyPolicyVersion: String? = null,
+    val privacyAcceptedAt: String? = null
 )
 
 @Serializable
@@ -34,8 +57,12 @@ data class RegisterBody(
     val email: String,
     val password: String,
     val name: String,
-    val timezone: String
+    val timezone: String,
+    val privacyPolicyVersion: String
 )
+
+@Serializable
+data class PrivacyConsentBody(val version: String)
 
 @Serializable
 data class LoginBody(val email: String, val password: String)
@@ -223,6 +250,25 @@ data class WorkoutSet(
     val weightKg: Double = 0.0,
     val reps: Int = 0,
     val completedAt: String = ""
+)
+
+/** Elemento de `GET /workouts` (historial). */
+@Serializable
+data class WorkoutHistoryItem(
+    val id: String,
+    val startedAt: String = "",
+    val finishedAt: String? = null,
+    val notes: String? = null,
+    val planDayId: String? = null,
+    val setCount: Int = 0,
+    val volumeKg: Double = 0.0
+)
+
+/** `/workouts` devuelve `data` + `pagination` en la raíz, igual que `/exercises`. */
+@Serializable
+data class WorkoutPage(
+    val data: List<WorkoutHistoryItem> = emptyList(),
+    val pagination: Pagination = Pagination()
 )
 
 @Serializable

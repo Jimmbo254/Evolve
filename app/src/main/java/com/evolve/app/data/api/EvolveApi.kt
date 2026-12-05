@@ -13,7 +13,14 @@ import retrofit2.http.Query
 interface EvolveApi {
 
     @POST("auth/register")
-    suspend fun register(@Body body: RegisterBody): Response<AuthSession>
+    // JsonObject: el servidor viejo responde 201 con tokens en la raíz; el nuevo, 202 con `data`.
+    suspend fun register(@Body body: RegisterBody): Response<kotlinx.serialization.json.JsonObject>
+
+    @POST("auth/resend-verification")
+    suspend fun resendVerification(@Body body: EmailBody): Response<ApiData<SentResult>>
+
+    @POST("auth/forgot-password")
+    suspend fun forgotPassword(@Body body: EmailBody): Response<ApiData<SentResult>>
 
     @POST("auth/login")
     suspend fun login(@Body body: LoginBody): Response<AuthSession>
@@ -24,8 +31,16 @@ interface EvolveApi {
     @POST("auth/logout")
     suspend fun logout(@Body body: LogoutBody): Response<Unit>
 
+    /** Elimina la cuenta y todos sus datos (requisito de Google Play). */
+    @DELETE("profile")
+    suspend fun deleteAccount(): Response<Unit>
+
     @GET("profile")
     suspend fun profile(): Response<ApiData<UserProfile>>
+
+    /** Registra que el usuario aceptó una versión de la política de privacidad. */
+    @POST("profile/privacy-consent")
+    suspend fun acceptPrivacyPolicy(@Body body: PrivacyConsentBody): Response<ApiData<UserProfile>>
 
     @PATCH("profile")
     suspend fun updateProfile(@Body body: ProfileUpdateBody): Response<ApiData<UserProfile>>
@@ -70,6 +85,12 @@ interface EvolveApi {
 
     @POST("workouts")
     suspend fun startWorkout(@Body body: StartWorkoutBody): Response<ApiData<Workout>>
+
+    @GET("workouts")
+    suspend fun workouts(
+        @Query("limit") limit: Int,
+        @Query("offset") offset: Int
+    ): Response<WorkoutPage>
 
     @GET("workouts/{id}")
     suspend fun workout(@Path("id") id: String): Response<ApiData<WorkoutDetail>>
