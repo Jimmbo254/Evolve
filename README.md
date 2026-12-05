@@ -43,6 +43,7 @@ Carga tu peso, estatura, objetivo y nivel para que el entrenamiento tenga contex
 - Los tokens de acceso se almacenan **cifrados** con el Keystore de Android.
 - El token de acceso se renueva automáticamente cuando vence, sin interrumpirte.
 - Al cerrar sesión se borran los tokens del dispositivo y se avisa al servidor.
+- Puedes eliminar tu cuenta y todos tus datos desde **Perfil → Eliminar cuenta**.
 - La app está marcada para **no** incluirse en los respaldos del sistema (`allowBackup=false`), así los tokens no viajan a la nube de Google.
 
 ---
@@ -67,6 +68,17 @@ gradlew.bat assembleDebug
 ```
 
 El APK queda en `app/build/outputs/apk/debug/`. Desde Android Studio, abrir el proyecto y presionar *Run* es equivalente.
+
+### Publicar en Google Play
+
+La guía completa (firma, Seguridad de los datos, clasificación de contenido y endpoint de borrado de cuenta) está en [`docs/play-store-checklist.md`](docs/play-store-checklist.md). Resumen:
+
+```bash
+# con keystore.properties en la raíz (no se versiona)
+gradlew.bat bundleRelease     # app/build/outputs/bundle/release/app-release.aab
+```
+
+La política de privacidad y la página de borrado de cuenta están en `docs/` listas para publicarse (por ejemplo con GitHub Pages).
 
 ### Tests
 
