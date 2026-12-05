@@ -1,5 +1,9 @@
 package com.evolve.app.ui.screens
 
+import com.evolve.app.ui.Strings
+
+import com.evolve.app.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,31 +25,26 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.evolve.app.ui.viewmodel.PlanesUiState
+import com.evolve.app.ui.viewmodel.PlanesViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.evolve.app.data.EvolveRepository
-import com.evolve.app.data.api.PlanSummary
 import com.evolve.app.ui.components.EmptyMessage
 import com.evolve.app.ui.components.ErrorBox
 import com.evolve.app.ui.components.EvolveCard
 import com.evolve.app.ui.components.LoadingBox
 import com.evolve.app.ui.components.Remote
-import com.evolve.app.ui.components.rememberRemote
-import com.evolve.app.ui.components.userMessage
 import com.evolve.app.ui.theme.EvolutionLime
 import com.evolve.app.ui.theme.ForestCharcoal
 import com.evolve.app.ui.theme.ObsidianBlack
 import com.evolve.app.ui.theme.SteelGray
 import com.evolve.app.ui.weekdayLetter
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 @Composable
 fun PlanesScreen(
@@ -54,53 +53,12 @@ fun PlanesScreen(
     onCreate: () -> Unit,
     onEdit: (String) -> Unit
 ) {
-    var localAttempt by remember { mutableIntStateOf(0) }
-    val (state, retry) = rememberRemote(version, localAttempt) { repo.plans() }
-    var pendingDelete by remember { mutableStateOf<PlanSummary?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var actionError by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
-    fun reload() {
-        actionError = null
-        localAttempt++
-    }
-
-    fun activate(id: String) {
-        if (busy) return
-        scope.launch {
-            busy = true
-            actionError = null
-            try {
-                repo.activatePlan(id)
-                reload()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                actionError = userMessage(e)
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    fun delete(id: String) {
-        if (busy) return
-        scope.launch {
-            busy = true
-            actionError = null
-            try {
-                repo.deletePlan(id)
-                reload()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                actionError = userMessage(e)
-            } finally {
-                busy = false
-            }
-        }
-    }
+    val vm: PlanesViewModel = viewModel(factory = PlanesViewModel.factory(repo))
+    LaunchedEffect(version) { vm.ensureLoaded(version) }
+    val ui by vm.state.collectAsState()
+    val state = ui.plans
+    val busy = ui.busy
+    val actionError = ui.actionError
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -108,18 +66,22 @@ fun PlanesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Planes", style = MaterialTheme.typography.headlineLarge)
+            Text(Strings.get(R.string.tab_plans), style = MaterialTheme.typography.headlineLarge)
             Text(
-                "Tus rutinas personalizadas",
+                Strings.get(R.string.plans_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = SteelGray
             )
         }
 
+        if (state is Remote.Ready && state.value.isNotEmpty()) {
+            item { PlanesSummaryCard(ui) }
+        }
+
         if (actionError != null) {
             item {
                 Text(
-                    actionError!!,
+                    actionError,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -128,15 +90,15 @@ fun PlanesScreen(
 
         when (state) {
             is Remote.Loading -> item { LoadingBox() }
-            is Remote.Error -> item { ErrorBox(state.message, retry) }
+            is Remote.Error -> item { ErrorBox(state.message, vm::reload) }
             is Remote.Ready -> {
                 val plans = state.value
                 if (plans.isEmpty()) {
                     item {
                         EvolveCard {
-                            EmptyMessage("Todavía no tenés planes. Creá el primero con el botón +.")
+                            EmptyMessage(Strings.get(R.string.plans_empty))
                             TextButton(onClick = onCreate) {
-                                Text("Crear plan", color = EvolutionLime)
+                                Text(Strings.get(R.string.editor_create), color = EvolutionLime)
                             }
                         }
                     }
@@ -150,14 +112,14 @@ fun PlanesScreen(
                                         style = MaterialTheme.typography.titleLarge
                                     )
                                     Text(
-                                        plan.goal.ifBlank { "Sin objetivo" },
+                                        plan.goal.ifBlank { Strings.get(R.string.plans_no_goal) },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = SteelGray
                                     )
                                 }
                                 if (plan.isActive) {
                                     Text(
-                                        "ACTIVO",
+                                        Strings.get(R.string.plans_active),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = ObsidianBlack,
                                         modifier = Modifier
@@ -187,7 +149,7 @@ fun PlanesScreen(
                             }
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                "${plan.exerciseCount} ejercicios",
+                                Strings.plural(R.plurals.exercise_count, plan.exerciseCount, plan.exerciseCount),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = SteelGray
                             )
@@ -198,23 +160,23 @@ fun PlanesScreen(
                             ) {
                                 if (!plan.isActive) {
                                     TextButton(
-                                        onClick = { activate(plan.id) },
+                                        onClick = { vm.activate(plan.id) },
                                         enabled = !busy
                                     ) {
-                                        Text("Activar", color = EvolutionLime)
+                                        Text(Strings.get(R.string.plans_activate), color = EvolutionLime)
                                     }
                                 }
                                 TextButton(
                                     onClick = { onEdit(plan.id) },
                                     enabled = !busy
                                 ) {
-                                    Text("Editar", color = SteelGray)
+                                    Text(Strings.get(R.string.plans_edit), color = SteelGray)
                                 }
                                 TextButton(
-                                    onClick = { pendingDelete = plan },
+                                    onClick = { vm.askDelete(plan) },
                                     enabled = !busy
                                 ) {
-                                    Text("Borrar", color = MaterialTheme.colorScheme.error)
+                                    Text(Strings.get(R.string.delete), color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
@@ -224,30 +186,43 @@ fun PlanesScreen(
         }
     }
 
-    val toDelete = pendingDelete
+    val toDelete = ui.pendingDelete
     if (toDelete != null) {
         AlertDialog(
-            onDismissRequest = { pendingDelete = null },
+            onDismissRequest = { vm.askDelete(null) },
             containerColor = ForestCharcoal,
-            title = { Text("Borrar plan") },
+            title = { Text(Strings.get(R.string.plans_delete_title)) },
             text = {
-                Text("Se va a borrar \"${toDelete.name}\". Los entrenamientos ya registrados no se pierden.")
+                Text(Strings.get(R.string.plans_delete_text, toDelete.name))
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDelete = null
-                        delete(toDelete.id)
-                    }
-                ) {
-                    Text("Borrar", color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = vm::confirmDelete) {
+                    Text(Strings.get(R.string.delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancelar", color = SteelGray)
+                TextButton(onClick = { vm.askDelete(null) }) {
+                    Text(Strings.get(R.string.cancel), color = SteelGray)
                 }
             }
+        )
+    }
+}
+
+/** Tarjeta de resumen: los números vienen ya calculados en PlanesUiState. */
+@Composable
+private fun PlanesSummaryCard(ui: PlanesUiState) {
+    EvolveCard {
+        Text(
+            Strings.get(R.string.plans_summary, ui.total, ui.activeDays, ui.totalExercises),
+            style = MaterialTheme.typography.titleMedium,
+            color = EvolutionLime
+        )
+        Text(
+            ui.activePlan?.let { Strings.get(R.string.plans_summary_active, it.name) }
+                ?: Strings.get(R.string.plans_summary_none),
+            style = MaterialTheme.typography.bodySmall,
+            color = SteelGray
         )
     }
 }
