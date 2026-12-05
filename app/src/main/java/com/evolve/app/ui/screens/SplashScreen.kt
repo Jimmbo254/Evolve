@@ -1,5 +1,7 @@
 package com.evolve.app.ui.screens
 
+import com.evolve.app.ui.Strings
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -30,7 +32,7 @@ fun SplashScreen(onFinished: () -> Unit) {
     ) {
         Image(
             painter = painterResource(R.drawable.logo_evolve_full),
-            contentDescription = "EVOLVE Fitness & Performance",
+            contentDescription = Strings.get(R.string.splash_description),
             contentScale = ContentScale.FillWidth,
             modifier = Modifier.fillMaxWidth()
         )
