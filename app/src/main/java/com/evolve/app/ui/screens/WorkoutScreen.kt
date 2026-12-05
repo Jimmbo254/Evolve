@@ -1,6 +1,11 @@
 package com.evolve.app.ui.screens
 
+import com.evolve.app.ui.Strings
+
+import com.evolve.app.R
+
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,27 +28,37 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.evolve.app.notifications.WorkoutNotifier
+import com.evolve.app.ui.exerciseLabel
+import com.evolve.app.ui.viewmodel.WorkoutRow
+import com.evolve.app.ui.viewmodel.WorkoutUiState
+import com.evolve.app.ui.viewmodel.WorkoutViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.evolve.app.data.EvolveRepository
+import com.evolve.app.data.WeightUnit
+import com.evolve.app.data.WorkoutExtras
+import com.evolve.app.data.WorkoutExtrasStore
+import com.evolve.app.data.formatWeight
+import com.evolve.app.data.parseWeight
+import com.evolve.app.ui.LocalWeightUnit
 import com.evolve.app.data.api.ExerciseSummary
-import com.evolve.app.data.api.TodayExercise
-import com.evolve.app.data.api.TodayWorkout
-import com.evolve.app.data.api.WorkoutDetail
-import com.evolve.app.data.api.WorkoutSet
 import com.evolve.app.ui.components.ErrorBox
 import com.evolve.app.ui.components.EvolveCard
 import com.evolve.app.ui.components.ExerciseImage
@@ -51,46 +66,28 @@ import com.evolve.app.ui.components.ExercisePickerDialog
 import com.evolve.app.ui.components.LoadingBox
 import com.evolve.app.ui.components.PrimaryButton
 import com.evolve.app.ui.components.Remote
-import com.evolve.app.ui.components.kgText
-import com.evolve.app.ui.components.rememberRemote
-import com.evolve.app.ui.components.userMessage
 import com.evolve.app.ui.targetLabel
 import com.evolve.app.ui.theme.EvolutionLime
 import com.evolve.app.ui.theme.ForestCharcoal
 import com.evolve.app.ui.theme.ObsidianBlack
 import com.evolve.app.ui.theme.SteelGray
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-
-private data class WorkoutData(val workout: WorkoutDetail, val today: TodayWorkout?)
+import kotlin.math.roundToInt
 
 /** Registro de series de un entrenamiento abierto, con finalización. */
 @Composable
 fun WorkoutScreen(
     repo: EvolveRepository,
+    extrasStore: WorkoutExtrasStore,
+    notifier: WorkoutNotifier,
     workoutId: String,
     onBack: () -> Unit,
     onFinished: () -> Unit
 ) {
-    var reload by remember { mutableIntStateOf(0) }
-    val (state, retry) = rememberRemote(workoutId, reload) {
-        coroutineScope {
-            val workout = async { repo.workout(workoutId) }
-            // El plan de hoy solo sirve para precargar los ejercicios planificados.
-            val today = async {
-                try {
-                    repo.today()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    null
-                }
-            }
-            WorkoutData(workout.await(), today.await())
-        }
-    }
+    val vm: WorkoutViewModel = viewModel(
+        factory = WorkoutViewModel.factory(repo, extrasStore, notifier, workoutId)
+    )
+    val ui by vm.state.collectAsState()
+    LaunchedEffect(vm) { vm.finishedEvents.collect { onFinished() } }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -98,123 +95,123 @@ fun WorkoutScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = "Volver")
+                Icon(Icons.Rounded.ArrowBack, contentDescription = Strings.get(R.string.back))
             }
-            Text("Entrenamiento", style = MaterialTheme.typography.titleLarge)
+            Text(Strings.get(R.string.training_title), style = MaterialTheme.typography.titleLarge)
         }
 
-        when (state) {
+        when (val load = ui.load) {
             is Remote.Loading -> LoadingBox()
-            is Remote.Error -> ErrorBox(state.message, retry)
+            is Remote.Error -> ErrorBox(load.message, vm::reload)
             is Remote.Ready -> WorkoutContent(
                 repo = repo,
-                workoutId = workoutId,
-                data = state.value,
-                onFinished = onFinished
+                ui = ui,
+                onLog = vm::log,
+                onNotes = vm::updateNotes,
+                onAddExercises = vm::addExercises,
+                onToggleHideCompleted = vm::toggleHideCompleted,
+                onSkipRest = vm::skipRest,
+                onFinish = vm::finish,
+                onBack = onFinished
             )
         }
     }
 }
 
+/** Solo dibuja: todo el estado viene en [ui] y los cambios salen por las lambdas. */
 @Composable
 private fun WorkoutContent(
     repo: EvolveRepository,
-    workoutId: String,
-    data: WorkoutData,
-    onFinished: () -> Unit
+    ui: WorkoutUiState,
+    onLog: (WorkoutRow, Double, Int, Int?) -> Unit,
+    onNotes: (String) -> Unit,
+    onAddExercises: (List<ExerciseSummary>) -> Unit,
+    onToggleHideCompleted: () -> Unit,
+    onSkipRest: () -> Unit,
+    onFinish: () -> Unit,
+    onBack: () -> Unit
 ) {
-    val logged = remember(data) {
-        mutableStateListOf<WorkoutSet>().apply { addAll(data.workout.sets) }
-    }
-    val extras = remember(data) { mutableStateListOf<ExerciseSummary>() }
-    var picker by remember { mutableStateOf(false) }
-    var logging by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var confirmFinish by remember { mutableStateOf(false) }
-    var finishing by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val finished = data.workout.finishedAt != null
-
-    val planned = data.today
-        ?.takeIf { it.dayId == data.workout.planDayId }
-        ?.exercises
-        .orEmpty()
-
-    val rows: List<Pair<ExerciseSummary, TodayExercise?>> = buildList {
-        planned.forEach { add(it.exercise to it) }
-        (logged.map { it.exercise } + extras).forEach { exercise ->
-            if (none { it.first.id == exercise.id }) add(exercise to null)
-        }
-    }
-
-    fun log(exerciseId: String, setNumber: Int, weightKg: Double, reps: Int) {
-        if (logging || finished) return
-        scope.launch {
-            logging = true
-            error = null
-            try {
-                val saved = repo.addSet(workoutId, exerciseId, setNumber, weightKg, reps)
-                logged.removeAll {
-                    it.exercise.id == saved.exercise.id && it.setNumber == saved.setNumber
-                }
-                logged.add(saved)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                error = userMessage(e)
-            } finally {
-                logging = false
-            }
-        }
-    }
-
-    fun finish() {
-        if (finishing) return
-        scope.launch {
-            finishing = true
-            error = null
-            try {
-                repo.finishWorkout(workoutId)
-                onFinished()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                error = userMessage(e)
-            } finally {
-                finishing = false
-            }
-        }
-    }
+    // Solo estado de la vista (diálogos abiertos); sobrevive a la rotación.
+    var picker by rememberSaveable { mutableStateOf(false) }
+    var confirmFinish by rememberSaveable { mutableStateOf(false) }
+    val finished = ui.finished
+    val unit = LocalWeightUnit.current
+    val extras = ui.extras
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Text(
-                if (finished) "Este entrenamiento ya está cerrado." else "Registrá cada serie que completes.",
+                if (finished) Strings.get(R.string.workout_closed) else Strings.get(R.string.workout_hint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = SteelGray
             )
         }
 
-        if (error != null) {
+        if (ui.total > 0) {
+            item {
+                EvolveCard {
+                    Text(
+                        Strings.get(R.string.workout_summary, ui.total, ui.done, ui.pending),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = EvolutionLime
+                    )
+                    if (ui.done > 0) {
+                        TextButton(onClick = onToggleHideCompleted) {
+                            Text(
+                                if (ui.hideCompleted) Strings.get(R.string.workout_show_all)
+                                else Strings.get(R.string.workout_hide_done),
+                                color = SteelGray
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (ui.resting || ui.restJustEnded) {
+            item {
+                EvolveCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (ui.resting) {
+                                Strings.get(R.string.rest_running, "%d:%02d".format(ui.restLeft / 60, ui.restLeft % 60))
+                            } else {
+                                Strings.get(R.string.rest_done)
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = EvolutionLime,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (ui.resting) {
+                            TextButton(onClick = onSkipRest) {
+                                Text(Strings.get(R.string.rest_skip), color = SteelGray)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (ui.error != null) {
             item {
                 Text(
-                    error!!,
+                    ui.error,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error
                 )
             }
         }
 
-        if (rows.isEmpty()) {
+        if (ui.rows.isEmpty()) {
             item {
                 EvolveCard {
-                    Text("No hay ejercicios planificados.", style = MaterialTheme.typography.titleMedium)
+                    Text(Strings.get(R.string.workout_none), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Agregá un ejercicio para registrar series.",
+                        Strings.get(R.string.workout_add_hint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = SteelGray
                     )
@@ -222,11 +219,11 @@ private fun WorkoutContent(
             }
         }
 
-        items(rows, key = { it.first.id }) { (exercise, plannedExercise) ->
-            val sets = logged
-                .filter { it.exercise.id == exercise.id }
-                .sortedBy { it.setNumber }
-            val nextSet = (sets.maxOfOrNull { it.setNumber } ?: 0) + 1
+        items(ui.visibleRows, key = { it.exercise.id }) { row ->
+            val exercise = row.exercise
+            val plannedExercise = row.planned
+            val sets = row.sets
+            val nextSet = row.nextSet
 
             EvolveCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -234,7 +231,7 @@ private fun WorkoutContent(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            exercise.name,
+                            exerciseLabel(exercise),
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -249,8 +246,8 @@ private fun WorkoutContent(
 
                 if (plannedExercise != null) {
                     Text(
-                        "${plannedExercise.sets} series × ${plannedExercise.reps} reps" +
-                            (plannedExercise.restSeconds?.let { " · ${it} s descanso" } ?: ""),
+                        Strings.get(R.string.sets_reps, plannedExercise.sets, plannedExercise.reps) +
+                            (plannedExercise.restSeconds?.let { Strings.get(R.string.rest_suffix, it) } ?: ""),
                         style = MaterialTheme.typography.labelMedium,
                         color = EvolutionLime
                     )
@@ -259,7 +256,10 @@ private fun WorkoutContent(
                 if (sets.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        sets.joinToString("  ·  ") { "S${it.setNumber}  ${it.weightKg.kgText()} kg × ${it.reps}" },
+                        sets.joinToString("\n") { set ->
+                            Strings.get(R.string.set_line_unit, set.setNumber, unit.number(set.weightKg), unit.symbol, set.reps) +
+                                (extras.rpeOf(set.exercise.id, set.setNumber)?.let { Strings.get(R.string.rpe_suffix, it) } ?: "")
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = SteelGray
                     )
@@ -268,13 +268,41 @@ private fun WorkoutContent(
                 if (!finished) {
                     Spacer(Modifier.height(8.dp))
                     SetLogger(
+                        unit = unit,
                         defaultWeightKg = plannedExercise?.lastWeightKg
                             ?: sets.lastOrNull()?.weightKg,
                         nextSet = nextSet,
-                        enabled = !logging,
-                        onLog = { weightKg, reps -> log(exercise.id, nextSet, weightKg, reps) }
+                        enabled = !ui.logging,
+                        onLog = { weightKg, reps, rpe -> onLog(row, weightKg, reps, rpe) }
                     )
                 }
+            }
+        }
+
+        item {
+            EvolveCard {
+                Text(Strings.get(R.string.workout_notes), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = extras.notes,
+                    onValueChange = onNotes,
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    placeholder = { Text(Strings.get(R.string.workout_notes_hint)) }
+                )
+                Spacer(Modifier.height(6.dp))
+                extras.averageRpe?.let {
+                    Text(
+                        Strings.get(R.string.workout_avg_rpe, formatWeight(it)),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EvolutionLime
+                    )
+                }
+                Text(
+                    Strings.get(R.string.workout_notes_local),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SteelGray
+                )
             }
         }
 
@@ -282,24 +310,24 @@ private fun WorkoutContent(
             item {
                 TextButton(
                     onClick = { picker = true },
-                    enabled = !logging,
+                    enabled = !ui.logging,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, tint = EvolutionLime)
                     Spacer(Modifier.width(4.dp))
-                    Text("Agregar ejercicio", color = EvolutionLime)
+                    Text(Strings.get(R.string.add_exercise), color = EvolutionLime)
                 }
             }
             item {
                 PrimaryButton(
-                    text = if (finishing) "Finalizando…" else "Finalizar entrenamiento",
+                    text = if (ui.finishing) Strings.get(R.string.workout_finishing) else Strings.get(R.string.workout_finish),
                     onClick = { confirmFinish = true },
-                    enabled = !finishing && !logging
+                    enabled = !ui.finishing && !ui.logging
                 )
             }
         } else {
             item {
-                PrimaryButton(text = "Volver", onClick = onFinished)
+                PrimaryButton(text = Strings.get(R.string.back), onClick = onBack)
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
@@ -310,7 +338,7 @@ private fun WorkoutContent(
             repo = repo,
             onDismiss = { picker = false },
             onConfirm = { picked ->
-                extras.addAll(picked.filter { exercise -> rows.none { it.first.id == exercise.id } })
+                onAddExercises(picked)
                 picker = false
             }
         )
@@ -320,42 +348,46 @@ private fun WorkoutContent(
         AlertDialog(
             onDismissRequest = { confirmFinish = false },
             containerColor = ForestCharcoal,
-            title = { Text("Finalizar entrenamiento") },
-            text = { Text("Después de finalizar no se pueden registrar más series.") },
+            title = { Text(Strings.get(R.string.workout_finish)) },
+            text = { Text(Strings.get(R.string.workout_finish_text)) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         confirmFinish = false
-                        finish()
+                        onFinish()
                     },
-                    enabled = !finishing
+                    enabled = !ui.finishing
                 ) {
-                    Text("Finalizar", color = EvolutionLime)
+                    Text(Strings.get(R.string.workout_finish_short), color = EvolutionLime)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmFinish = false }) {
-                    Text("Seguir entrenando", color = SteelGray)
+                    Text(Strings.get(R.string.workout_keep), color = SteelGray)
                 }
             }
         )
     }
 }
 
-/** Campos de peso/reps y botón para registrar la próxima serie. */
+/** Campos de peso/reps, RPE y botón para registrar la próxima serie. */
 @Composable
 private fun SetLogger(
+    unit: WeightUnit,
     defaultWeightKg: Double?,
     nextSet: Int,
     enabled: Boolean,
-    onLog: (weightKg: Double, reps: Int) -> Unit
+    onLog: (weightKg: Double, reps: Int, rpe: Int?) -> Unit
 ) {
-    var weight by remember { mutableStateOf(defaultWeightKg?.kgText() ?: "") }
-    var reps by remember { mutableStateOf("") }
+    var weight by rememberSaveable(unit) { mutableStateOf(defaultWeightKg?.let { unit.number(it) } ?: "") }
+    var reps by rememberSaveable { mutableStateOf("") }
+    // 0 = sin RPE; 1–10 = esfuerzo percibido.
+    var rpe by rememberSaveable { mutableIntStateOf(0) }
 
-    val weightValue = if (weight.isBlank()) 0.0 else weight.replace(',', '.').toDoubleOrNull()
+    val typed = if (weight.isBlank()) 0.0 else parseWeight(weight)
+    val weightKg = typed?.let { unit.toKg(it) }
     val repsValue = reps.toIntOrNull()
-    val valid = weightValue != null && weightValue in 0.0..2000.0 &&
+    val valid = weightKg != null && weightKg in 0.0..2000.0 &&
         repsValue != null && repsValue in 1..1000
 
     Row(
@@ -368,7 +400,7 @@ private fun SetLogger(
             onValueChange = { weight = it },
             modifier = Modifier.weight(1f),
             singleLine = true,
-            label = { Text("kg") },
+            label = { Text(unit.symbol) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
         )
         OutlinedTextField(
@@ -376,13 +408,14 @@ private fun SetLogger(
             onValueChange = { reps = it.filter(Char::isDigit) },
             modifier = Modifier.weight(1f),
             singleLine = true,
-            label = { Text("reps") },
+            label = { Text(Strings.get(R.string.reps_unit)) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
         Button(
             onClick = {
-                onLog(weightValue ?: 0.0, repsValue ?: 0)
+                onLog(weightKg ?: 0.0, repsValue ?: 0, rpe.takeIf { it > 0 })
                 reps = ""
+                rpe = 0
             },
             enabled = enabled && valid,
             colors = ButtonDefaults.buttonColors(
@@ -390,7 +423,30 @@ private fun SetLogger(
                 contentColor = ObsidianBlack
             )
         ) {
-            Text("Serie $nextSet")
+            Text(Strings.get(R.string.workout_set, nextSet))
         }
     }
+
+    Spacer(Modifier.height(4.dp))
+    Text(
+        if (rpe > 0) Strings.get(R.string.rpe_label, rpe) else Strings.get(R.string.rpe_none),
+        style = MaterialTheme.typography.labelMedium,
+        color = if (rpe > 0) EvolutionLime else SteelGray
+    )
+    Slider(
+        value = rpe.toFloat(),
+        onValueChange = { rpe = it.roundToInt() },
+        valueRange = 0f..WorkoutExtras.RPE_MAX.toFloat(),
+        steps = WorkoutExtras.RPE_MAX - 1,
+        enabled = enabled,
+        colors = SliderDefaults.colors(
+            thumbColor = EvolutionLime,
+            activeTrackColor = EvolutionLime
+        )
+    )
+    Text(
+        Strings.get(R.string.rpe_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = SteelGray
+    )
 }
