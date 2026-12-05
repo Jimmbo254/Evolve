@@ -4,6 +4,7 @@ local.properties
 .idea/
 .DS_Store
 build/
+.kotlin/
 /captures
 .externalNativeBuild
 .cxx
@@ -11,3 +12,10 @@ build/
 # Documentos de trabajo locales
 context/
 GUIA-API-EVOLVE.md
+
+keystore.properties
+*.jks
+*.keystore
+
+# Firebase (configuración local, no se sube)
+app/google-services.json
