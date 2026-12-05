@@ -1,9 +1,16 @@
 package com.evolve.app.ui.components
 
+import com.evolve.app.ui.Strings
+
+import com.evolve.app.R
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -29,24 +36,28 @@ import com.evolve.app.ui.theme.ObsidianBlack
 @Composable
 fun ExercisePickerDialog(
     repo: EvolveRepository,
-    title: String = "Agregar ejercicios",
+    title: String = Strings.get(R.string.picker_title),
     onDismiss: () -> Unit,
     onConfirm: (List<ExerciseSummary>) -> Unit
 ) {
     val selected = remember { mutableStateMapOf<String, ExerciseSummary>() }
+
+    // El Dialog no recibe los insets (systemBarsPadding ahí vale 0) pero su ventana llega hasta
+    // abajo: se mide la barra de gestos en la Activity y se aplica dentro.
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = ObsidianBlack) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(bottom = navBarBottom)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Volver")
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = Strings.get(R.string.back))
                     }
                     Text(title, style = MaterialTheme.typography.titleLarge)
                 }
@@ -61,7 +72,7 @@ fun ExercisePickerDialog(
                     contentPadding = PaddingValues(bottom = 16.dp)
                 )
                 PrimaryButton(
-                    text = if (selected.isEmpty()) "Agregar" else "Agregar (${selected.size})",
+                    text = if (selected.isEmpty()) Strings.get(R.string.add) else Strings.get(R.string.picker_add_count, selected.size),
                     onClick = { onConfirm(selected.values.toList()) },
                     enabled = selected.isNotEmpty(),
                     modifier = Modifier.padding(16.dp)

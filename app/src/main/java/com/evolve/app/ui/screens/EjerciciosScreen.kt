@@ -1,5 +1,9 @@
 package com.evolve.app.ui.screens
 
+import com.evolve.app.ui.Strings
+
+import com.evolve.app.R
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,9 +27,9 @@ fun EjerciciosScreen(repo: EvolveRepository) {
             .padding(horizontal = 20.dp)
             .padding(top = 16.dp)
     ) {
-        Text("Ejercicios", style = MaterialTheme.typography.headlineLarge)
+        Text(Strings.get(R.string.tab_exercises), style = MaterialTheme.typography.headlineLarge)
         Text(
-            "Elegí un grupo muscular y mirá cómo se ejecuta",
+            Strings.get(R.string.exercises_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = SteelGray
         )
