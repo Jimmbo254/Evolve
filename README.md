@@ -134,4 +134,4 @@ Tipografías Oswald y Manrope, tema oscuro con acento lima (`#B7F34A`). La app e
 
 ## Versión
 
-La versión actual es **1.0.0**. Ver [releases](https://github.com/Jimmbo254/Evolve/releases).
+La versión actual es **1.1.0**. Ver [releases](https://github.com/Jimmbo254/Evolve/releases).
